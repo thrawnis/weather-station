@@ -7,3 +7,6 @@ backup/
 build/
 local.ini
 docs/*.local.txt
+*.kate-swp
+*.swp
+*~

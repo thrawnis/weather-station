@@ -3,7 +3,8 @@
 
   python3 tools/preview_layout.py layout.json preview.png
 
-Accepts a plain layout or a Home Assistant state object (layout in "attributes").
+Accepts a plain layout, a Home Assistant state object (layout in "attributes") or a script's
+reply (layout in "service_response").
 Needs Pillow. Run tools/makefont.py first if include/fonts/ is missing.
 """
 import json
@@ -70,7 +71,11 @@ def draw_text(img, s, x, y, name, align, color):
 
 
 def render(layout):
-    root = layout["attributes"] if isinstance(layout.get("attributes"), dict) else layout
+    for key in ("service_response", "attributes"):  # Home Assistant script reply / state object
+        if isinstance(layout.get(key), dict):
+            layout = layout[key]
+            break
+    root = layout
     ink = lambda v, d=0: 255 if v == "white" else 0 if v == "black" else d
     img = Image.new("L", (W, H), ink(root.get("background"), 255))
     d = ImageDraw.Draw(img)

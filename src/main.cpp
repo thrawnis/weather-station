@@ -555,15 +555,28 @@ static bool fetchLayout(JsonDocument &doc, JsonObjectConst &root) {
     return false;
   }
   if (*DISPLAY_TOKEN) http.addHeader("Authorization", String("Bearer ") + DISPLAY_TOKEN);
-  int code = http.GET();
+  // A Home Assistant action URL (/api/services/script/<name>?return_response) runs a script that
+  // returns the layout; it needs a POST. Anything else is a plain GET.
+  bool action = strstr(DISPLAY_URL, "/api/services/") != nullptr;
+  int code;
+  if (action) {
+    http.addHeader("Content-Type", "application/json");
+    code = http.POST("{}");
+  } else {
+    code = http.GET();
+  }
   if (code != 200) {
     if (code < 0) {
       char tls[96] = "";
       if (https) secure.lastError(tls, sizeof tls);
       Serial.printf("layout: %s %s\n", HTTPClient::errorToString(code).c_str(), tls);
       lastError = "Couldn't reach the display server";
+    } else if (code == 401) {
+      lastError = "Display server: bad token (401)";
+    } else if (code == 400 && action) {
+      lastError = "Script error (400): add ?return_response?";
     } else {
-      lastError = code == 401 ? "Display server: bad token (401)" : "Display server error " + String(code);
+      lastError = "Display server error " + String(code);
     }
     http.end();
     return false;
@@ -583,8 +596,10 @@ static bool fetchLayout(JsonDocument &doc, JsonObjectConst &root) {
     lastError = String("Layout JSON: ") + err.c_str();
     return false;
   }
-  // A Home Assistant state object carries the layout in "attributes".
-  root = doc["attributes"].is<JsonObjectConst>() ? doc["attributes"].as<JsonObjectConst>() : doc.as<JsonObjectConst>();
+  // Home Assistant wraps the layout: a script's reply in "service_response", a state in "attributes".
+  if (doc["service_response"].is<JsonObjectConst>()) root = doc["service_response"].as<JsonObjectConst>();
+  else if (doc["attributes"].is<JsonObjectConst>()) root = doc["attributes"].as<JsonObjectConst>();
+  else root = doc.as<JsonObjectConst>();
   if (!root["elements"].is<JsonArrayConst>()) {
     lastError = "Layout has no \"elements\" list";
     return false;

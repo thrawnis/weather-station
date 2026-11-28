@@ -24,6 +24,12 @@ template:
         data:
           type: hourly
         response_variable: hourly
+      - action: weather.get_forecasts
+        target:
+          entity_id: weather.tempest            # EDIT: same weather entity
+        data:
+          type: daily
+        response_variable: daily
       - variables:
           weather_entity: weather.tempest       # EDIT: same as above
           temperature: sensor.tempest_temperature
@@ -56,6 +62,7 @@ template:
             {%- set deg = states(wind_direction) -%}
             {%- set cardinal = dirs[((deg | float / 22.5) + 0.5) | int % 16] if is_number(deg) else '' -%}
             {%- set hours = (hourly[weather_entity].forecast if hourly and weather_entity in hourly else [])[:6] -%}
+            {%- set today = (daily[weather_entity].forecast if daily and weather_entity in daily else [{}])[0] -%}
             {%- set ns = namespace(e=[]) -%}
             {#- header -#}
             {%- set ns.e = ns.e + [
@@ -67,6 +74,9 @@ template:
             {%- set ns.e = ns.e + [
                 {'type': 'text', 'x': 200, 'y': 205, 'font': 'digits150', 'align': 'center', 'fit': 360, 'text': num(temperature) ~ '°'},
                 {'type': 'text', 'x': 200, 'y': 250, 'font': 'medium24', 'align': 'center', 'text': 'Feels like ' ~ num(feels_like) ~ '°'},
+                {'type': 'text', 'x': 200, 'y': 285, 'font': 'medium24', 'align': 'center',
+                 'text': ('High ' ~ (today.temperature | round(0) | int) ~ '°   Low ' ~ (today.templow | round(0) | int) ~ '°')
+                         if today.temperature is defined and today.templow is defined else ''},
                 {'type': 'rect', 'x': 398, 'y': 84, 'w': 2, 'h': 220, 'fill': true}] -%}
             {#- six tiles -#}
             {%- set tiles = [

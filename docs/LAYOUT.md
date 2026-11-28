@@ -14,11 +14,12 @@ python3 tools/preview_layout.py examples/weather-layout.json preview.png
 
 | Source | `DISPLAY_URL` | `DISPLAY_TOKEN` |
 |---|---|---|
-| Home Assistant template sensor (recommended) | `http://<ha>:8123/api/states/sensor.e_ink_display` | long-lived access token |
+| Home Assistant **script**, pasted in the UI (recommended) | `http://<ha>:8123/api/services/script/e_ink_display_layout?return_response` | long-lived access token |
+| Home Assistant template sensor (`configuration.yaml`) | `http://<ha>:8123/api/states/sensor.e_ink_display` | long-lived access token |
 | Any static file (e.g. HA's `www` folder → `/local/…`) | `http://<ha>:8123/local/eink.json` | not needed |
 
-For a Home Assistant state object, the layout is read from its `attributes`; a plain file is used
-as is. `https://` works with certificate checks (Let's Encrypt, Google, DigiCert and Amazon roots
+An `/api/services/…` URL is called with a POST and the layout is read from the script's
+`service_response`; for a state object it is read from `attributes`; a plain file is used as is. `https://` works with certificate checks (Let's Encrypt, Google, DigiCert and Amazon roots
 are built in: `include/common_ca.h`). Plain `http://` is fine on a trusted LAN.
 
 Use a dedicated non-admin Home Assistant user for the token, and keep the token in `secrets.h`.
@@ -71,5 +72,11 @@ Text is printable ASCII plus `°`; other characters show as `?`. More sizes can 
 
 ## Home Assistant
 
-`examples/home-assistant/eink_display.yaml` is a trigger-based template sensor that builds the
-weather screen from Home Assistant entities every 5 minutes. Edit the entity IDs at the top.
+Two ready-made versions build the weather screen from Home Assistant entities (edit the entity IDs
+at the top of either):
+
+- `examples/home-assistant/eink_display_script.yaml`: a **script** you paste into the UI (Settings >
+  Scripts > Create script > Edit in YAML). No restart; the layout is built fresh whenever the panel
+  wakes. Test it in Developer tools > Actions: the response is the layout.
+- `examples/home-assistant/eink_display.yaml`: a trigger-based **template sensor** for
+  `configuration.yaml`, rebuilt every 5 minutes.

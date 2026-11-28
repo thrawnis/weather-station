@@ -19,10 +19,12 @@ FIRMWARE (PlatformIO/Arduino, src/main.cpp)
   1) better_forecast for TEMPEST_STATION_ID: current conditions, today's high/low, next 6 hours
   2) observations/station/<station> (~2 KB, metric): precip_accum_last_1hr and precip_accum_local_day
   then full e-ink redraw, hibernate panel, deep sleep REFRESH_MINUTES (default 15).
-- Remote layout mode (DISPLAY_URL in secrets.h, e.g. HA /api/states/sensor.e_ink_display + DISPLAY_TOKEN):
+- Remote layout mode (DISPLAY_URL + DISPLAY_TOKEN in secrets.h): HA script via POST
+  /api/services/script/e_ink_display_layout?return_response (reads service_response), or a GET of
+  /api/states/<sensor> (attributes) or a plain JSON file:
   fetch JSON layout (docs/LAYOUT.md: text/rect/line/circle, fonts, fit, refresh_minutes) and draw it;
   skips redraw if unchanged (CRC in RTC memory). Unset = built-in Tempest screen (below/above).
-  Preview layouts: tools/preview_layout.py. HA template: examples/home-assistant/eink_display.yaml.
+  Preview layouts: tools/preview_layout.py. HA: examples/home-assistant/eink_display_script.yaml (UI) or eink_display.yaml.
 - Failure: keep last screen, retry after RETRY_MINUTES (5); error screen at power-on or after 3 failures.
 - Cold boot (power-on/reset/flash): stays awake 30 s for reflashing. Timer wakes are only a few seconds.
 - Screen: date + conditions header; big temp (Noto Sans Bold 150 px); feels like, high/low;
