@@ -2,6 +2,7 @@
 """Render a remote layout (docs/LAYOUT.md) to a PNG, using the same fonts and rules as the panel.
 
   python3 tools/preview_layout.py layout.json preview.png
+  python3 tools/preview_layout.py response.yaml preview.png   # copied from HA Developer tools > Actions
 
 Accepts a plain layout, a Home Assistant state object (layout in "attributes") or a script's
 reply (layout in "service_response").
@@ -108,5 +109,11 @@ def render(layout):
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         sys.exit(__doc__)
-    render(json.loads(pathlib.Path(sys.argv[1]).read_text())).save(sys.argv[2])
+    src = pathlib.Path(sys.argv[1]).read_text()
+    try:
+        layout = json.loads(src)
+    except json.JSONDecodeError:  # Home Assistant shows action responses as YAML
+        import yaml
+        layout = yaml.safe_load(src)
+    render(layout).save(sys.argv[2])
     print("wrote", sys.argv[2])

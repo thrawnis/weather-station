@@ -10,8 +10,9 @@
 #   #define DISPLAY_URL   "http://<your-ha>:8123/api/services/script/e_ink_display_layout?return_response"
 #   #define DISPLAY_TOKEN "<long-lived access token of a dedicated non-admin user>"
 #
-# Test it: Developer tools > Actions > script.e_ink_display_layout > Perform action: the response is the layout.
-# Copy the response into a file and preview it: python3 tools/preview_layout.py that-file.json preview.png
+# Test it: Developer tools > Actions > script.e_ink_display_layout > Perform action. The "Response" shown
+# under the button is the layout (nothing is saved to a file). Any "--" in it = an entity ID to fix.
+# Preview it: copy the response into response.yaml, then: python3 tools/preview_layout.py response.yaml preview.png
 
 alias: E-ink display layout
 description: Builds the Weather Station e-ink panel layout (docs/LAYOUT.md) and returns it.
