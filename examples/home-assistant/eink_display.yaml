@@ -37,7 +37,7 @@ template:
           humidity: sensor.tempest_humidity
           wind_speed: sensor.tempest_wind_speed
           wind_gust: sensor.tempest_wind_gust
-          wind_direction: sensor.tempest_wind_direction   # degrees
+          wind_direction: sensor.tempest_wind_direction   # degrees or N/NNE/...
           uv_index: sensor.tempest_uv_index
           rain_rate: sensor.tempest_precipitation_intensity   # inches per hour
           rain_today: sensor.tempest_precipitation_today      # inches
@@ -60,7 +60,8 @@ template:
                 'snowy-rainy': 'Sleet', 'sunny': 'Sunny', 'windy': 'Windy', 'windy-variant': 'Windy'} -%}
             {%- set dirs = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'] -%}
             {%- set deg = states(wind_direction) -%}
-            {%- set cardinal = dirs[((deg | float / 22.5) + 0.5) | int % 16] if is_number(deg) else '' -%}
+            {%- set cardinal = dirs[((deg | float / 22.5) + 0.5) | int % 16] if is_number(deg)
+                      else (deg | upper if deg | upper in dirs else '') -%}
             {%- set hours = (hourly[weather_entity].forecast if hourly and weather_entity in hourly else [])[:6] -%}
             {%- set today = (daily[weather_entity].forecast if daily and weather_entity in daily else [{}])[0] -%}
             {#- feels like: a sensor if given, else the weather entity's apparent temperature, else NWS
