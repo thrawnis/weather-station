@@ -39,8 +39,8 @@ sequence:
       wind_gust: sensor.tempest_wind_gust
       wind_direction: sensor.tempest_wind_direction   # degrees
       uv_index: sensor.tempest_uv_index
-      rain_last_hour: sensor.tempest_rain_last_hour   # inches
-      rain_today: sensor.tempest_rain_today           # inches
+      rain_rate: sensor.tempest_precipitation_intensity   # inches per hour
+      rain_today: sensor.tempest_precipitation_today      # inches
       layout: >
         {%- macro num(entity, digits=0, unit='') -%}
           {%- set v = states(entity) -%}
@@ -99,7 +99,7 @@ sequence:
             ('Gusts', num(wind_gust, 0, ' mph')),
             ('Humidity', num(humidity, 0, '%')),
             ('UV index', num(uv_index)),
-            ('Rain, past hr', num(rain_last_hour, 2, ' in')),
+            ('Rain rate', num(rain_rate, 2, ' in/hr')),
             ('Rain today', num(rain_today, 2, ' in'))] -%}
         {%- for label, value in tiles -%}
           {%- set x = 424 + (loop.index0 % 2) * 188 -%}
