@@ -30,7 +30,8 @@ FIRMWARE (PlatformIO/Arduino, src/main.cpp)
 - Settings: include/secrets.h (git-ignored; template secrets.example.h): WIFI_PRIMARY/SECONDARY_*,
   TEMPEST_STATION_ID, TEMPEST_TOKEN, REFRESH_MINUTES, RETRY_MINUTES.
 - Gotchas: JSON is read with a custom patient reader (Arduino Stream reads cut TLS bodies short ->
-  IncompleteInput). TLS uses setInsecure (no cert check).
+  IncompleteInput). TLS verifies swd.weatherflow.com against embedded roots
+  (include/weatherflow_ca.h: Amazon Root CA 1-4 + Starfield G2, expire 2037-2040). Clock via NTP when unset.
 
 FLASHING
 - pio run -t upload. upload_flags use --before=usb-reset (a plain reset fails with "Write timeout").

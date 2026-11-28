@@ -22,6 +22,7 @@
 #include "fonts/NotoSansMedium24.h"
 
 #include "secrets.h"
+#include "weatherflow_ca.h"
 
 #ifndef REFRESH_MINUTES
 #define REFRESH_MINUTES 15
@@ -89,6 +90,21 @@ static bool joinNetwork(const char *label, const char *ssid, const char *passwor
   return false;
 }
 
+// Certificate checks need the real date. The clock keeps running through deep sleep, so after the
+// first sync (at power-on) this returns at once; SNTP still refreshes it in the background.
+static bool syncClock() {
+  configTime(0, 0, "time.google.com", "pool.ntp.org", "time.cloudflare.com");
+  const time_t valid = 1735689600;  // 2025-01-01: anything earlier means "never set"
+  uint32_t start = millis();
+  while (time(nullptr) < valid && millis() - start < 10000) delay(100);
+  if (time(nullptr) < valid) {
+    lastError = "Couldn't get the time";
+    return false;
+  }
+  Serial.printf("clock: ok%s\n", millis() - start > 50 ? " (synced)" : "");
+  return true;
+}
+
 static bool connectWifi() {
   const char *ssid[2] = {WIFI_PRIMARY_SSID, WIFI_SECONDARY_SSID};
   const char *pass[2] = {WIFI_PRIMARY_PASSWORD, WIFI_SECONDARY_PASSWORD};
@@ -142,7 +158,7 @@ static bool fetchWeather(Weather &w) {
            (int)TEMPEST_STATION_ID, TEMPEST_TOKEN);
 
   WiFiClientSecure client;
-  client.setInsecure();  // read-only weather data; no CA bundle on this board
+  client.setCACert(WEATHERFLOW_CA);  // verify the server: the token must only go to WeatherFlow
   HTTPClient http;
   http.useHTTP10(true);  // no chunked encoding, so ArduinoJson can parse the stream directly
   http.setTimeout(20000);
@@ -152,7 +168,14 @@ static bool fetchWeather(Weather &w) {
   }
   int code = http.GET();
   if (code != 200) {
-    lastError = "Tempest server error " + String(code);
+    if (code < 0) {  // connection or TLS failure, e.g. the certificate didn't verify
+      char tls[96] = "";
+      client.lastError(tls, sizeof tls);
+      Serial.printf("http: %s; tls: %s\n", HTTPClient::errorToString(code).c_str(), tls);
+      lastError = "Secure connection to Tempest failed";
+    } else {
+      lastError = "Tempest server error " + String(code);
+    }
     http.end();
     return false;
   }
@@ -226,14 +249,16 @@ static bool fetchRainObs(Weather &w) {
   snprintf(url, sizeof url, "https://swd.weatherflow.com/swd/rest/observations/station/%d?token=%s",
            (int)TEMPEST_STATION_ID, TEMPEST_TOKEN);
   WiFiClientSecure client;
-  client.setInsecure();
+  client.setCACert(WEATHERFLOW_CA);
   HTTPClient http;
   http.useHTTP10(true);
   http.setTimeout(20000);
   if (!http.begin(client, url)) return false;
   int code = http.GET();
   if (code != 200) {
-    Serial.printf("rain obs: http %d\n", code);
+    char tls[96] = "";
+    if (code < 0) client.lastError(tls, sizeof tls);
+    Serial.printf("rain obs: http %d %s\n", code, tls);
     http.end();
     return false;
   }
@@ -405,7 +430,7 @@ void setup() {
   display.setRotation(0);
 
   Weather w;
-  bool ok = connectWifi() && fetchWeather(w);
+  bool ok = connectWifi() && syncClock() && fetchWeather(w);
   if (ok) {
     if (!fetchRainObs(w)) Serial.println("rain unavailable; showing --");
     failures = 0;
