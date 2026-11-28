@@ -1,0 +1,111 @@
+# Weather Station e-ink panel: layout built by Home Assistant (format: docs/LAYOUT.md).
+#
+# Add to configuration.yaml (or a package), then restart Home Assistant. Needs HA 2024.10 or newer.
+# The panel reads it from:  http://<your-ha>:8123/api/states/sensor.e_ink_display
+# with a long-lived access token from a dedicated non-admin user (Profile > Security).
+#
+# EDIT the entity IDs in the "variables" step below to match your Tempest entities
+# (Settings > Devices & services > your Tempest integration > Entities).
+# Any entity that is missing or unavailable shows as "--".
+#
+# Preview the result: Developer tools > States > sensor.e_ink_display > copy the attributes into a
+# file, then: python3 tools/preview_layout.py that-file.json preview.png
+
+template:
+  - triggers:
+      - trigger: time_pattern
+        minutes: "/5"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: weather.get_forecasts
+        target:
+          entity_id: weather.tempest            # EDIT: weather entity with an hourly forecast
+        data:
+          type: hourly
+        response_variable: hourly
+      - variables:
+          weather_entity: weather.tempest       # EDIT: same as above
+          temperature: sensor.tempest_temperature
+          feels_like: sensor.tempest_feels_like
+          humidity: sensor.tempest_humidity
+          wind_speed: sensor.tempest_wind_speed
+          wind_gust: sensor.tempest_wind_gust
+          wind_direction: sensor.tempest_wind_direction   # degrees
+          uv_index: sensor.tempest_uv_index
+          rain_last_hour: sensor.tempest_rain_last_hour   # inches
+          rain_today: sensor.tempest_rain_today           # inches
+    sensor:
+      - name: E-ink display
+        unique_id: eink_display_layout
+        state: "{{ now().strftime('%H:%M') }}"
+        attributes:
+          refresh_minutes: "{{ 15 }}"
+          background: white
+          elements: >
+            {%- macro num(entity, digits=0, unit='') -%}
+              {%- set v = states(entity) -%}
+              {%- if is_number(v) -%}{{ ('%.' ~ digits ~ 'f') | format(v | float) if digits else (v | float) | round(0) | int }}{{ unit }}{%- else -%}--{%- endif -%}
+            {%- endmacro -%}
+            {%- set conditions = {
+                'clear-night': 'Clear', 'cloudy': 'Cloudy', 'exceptional': 'Exceptional', 'fog': 'Fog',
+                'hail': 'Hail', 'lightning': 'Lightning', 'lightning-rainy': 'Thunderstorms',
+                'partlycloudy': 'Partly Cloudy', 'pouring': 'Heavy Rain', 'rainy': 'Rain', 'snowy': 'Snow',
+                'snowy-rainy': 'Sleet', 'sunny': 'Sunny', 'windy': 'Windy', 'windy-variant': 'Windy'} -%}
+            {%- set dirs = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'] -%}
+            {%- set deg = states(wind_direction) -%}
+            {%- set cardinal = dirs[((deg | float / 22.5) + 0.5) | int % 16] if is_number(deg) else '' -%}
+            {%- set hours = (hourly[weather_entity].forecast if hourly and weather_entity in hourly else [])[:6] -%}
+            {%- set ns = namespace(e=[]) -%}
+            {#- header -#}
+            {%- set ns.e = ns.e + [
+                {'type': 'text', 'x': 24, 'y': 44, 'font': 'bold34', 'fit': 480, 'text': now().strftime('%A, %b %-d')},
+                {'type': 'text', 'x': 776, 'y': 44, 'font': 'medium24', 'align': 'right', 'fit': 260,
+                 'text': conditions.get(states(weather_entity), states(weather_entity) | replace('-', ' ') | title)},
+                {'type': 'rect', 'x': 24, 'y': 62, 'w': 752, 'h': 3, 'fill': true}] -%}
+            {#- big temperature -#}
+            {%- set ns.e = ns.e + [
+                {'type': 'text', 'x': 200, 'y': 205, 'font': 'digits150', 'align': 'center', 'fit': 360, 'text': num(temperature) ~ '°'},
+                {'type': 'text', 'x': 200, 'y': 250, 'font': 'medium24', 'align': 'center', 'text': 'Feels like ' ~ num(feels_like) ~ '°'},
+                {'type': 'rect', 'x': 398, 'y': 84, 'w': 2, 'h': 220, 'fill': true}] -%}
+            {#- six tiles -#}
+            {%- set tiles = [
+                ('Wind', (num(wind_speed, 0, ' mph ') ~ cardinal) | trim),
+                ('Gusts', num(wind_gust, 0, ' mph')),
+                ('Humidity', num(humidity, 0, '%')),
+                ('UV index', num(uv_index)),
+                ('Rain, past hr', num(rain_last_hour, 2, ' in')),
+                ('Rain today', num(rain_today, 2, ' in'))] -%}
+            {%- for label, value in tiles -%}
+              {%- set x = 424 + (loop.index0 % 2) * 188 -%}
+              {%- set y = 84 + (loop.index0 // 2) * 74 -%}
+              {%- set ns.e = ns.e + [
+                  {'type': 'text', 'x': x, 'y': y + 20, 'font': 'medium18', 'text': label},
+                  {'type': 'text', 'x': x, 'y': y + 54, 'font': 'bold34', 'fit': 176, 'text': value}] -%}
+            {%- endfor -%}
+            {#- hourly forecast -#}
+            {%- set ns.e = ns.e + [{'type': 'rect', 'x': 24, 'y': 318, 'w': 752, 'h': 2, 'fill': true}] -%}
+            {%- for f in hours -%}
+              {%- set cx = 24 + 125 * loop.index0 + 62 -%}
+              {%- set ns.e = ns.e + [
+                  {'type': 'text', 'x': cx, 'y': 350, 'font': 'medium24', 'align': 'center',
+                   'text': as_local(as_datetime(f.datetime)).strftime('%-I %p')},
+                  {'type': 'text', 'x': cx, 'y': 398, 'font': 'bold46', 'align': 'center', 'text': (f.temperature | round(0) | int) ~ '°'},
+                  {'type': 'text', 'x': cx, 'y': 428, 'font': 'medium18', 'align': 'center',
+                   'text': (f.precipitation_probability | default(0) | int) ~ '% rain'}] -%}
+              {%- if not loop.first -%}
+                {%- set ns.e = ns.e + [{'type': 'rect', 'x': 24 + 125 * loop.index0, 'y': 332, 'w': 1, 'h': 104, 'fill': true}] -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {#- footer -#}
+            {%- set ns.e = ns.e + [
+                {'type': 'rect', 'x': 24, 'y': 446, 'w': 752, 'h': 1, 'fill': true},
+                {'type': 'text', 'x': 400, 'y': 470, 'font': 'medium18', 'align': 'center',
+                 'text': 'Home Assistant  |  Updated ' ~ now().strftime('%-I:%M %p')}] -%}
+            {{ ns.e }}
+
+# The layout is a few KB; keep it out of the history database.
+recorder:
+  exclude:
+    entities:
+      - sensor.e_ink_display

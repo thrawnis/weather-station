@@ -1,7 +1,9 @@
-// Weather Station: Seeed Studio XIAO 7.5" ePaper Panel (XIAO ESP32-C3, 800x480 UC8179) showing
-// current conditions and the hourly forecast from a WeatherFlow Tempest station.
+// Weather Station: Seeed Studio XIAO 7.5" ePaper Panel (XIAO ESP32-C3, 800x480 UC8179).
 //
-// Each wake: join Wi-Fi (primary, then secondary), fetch better_forecast, redraw, deep-sleep.
+// Two modes, chosen in secrets.h:
+// - DISPLAY_URL set: fetch a JSON layout (e.g. from Home Assistant) and draw it (docs/LAYOUT.md).
+// - otherwise: the built-in WeatherFlow Tempest screen (current conditions + hourly forecast).
+// Each wake: join Wi-Fi (primary, then secondary), fetch, redraw if needed, deep-sleep.
 // Settings live in include/secrets.h (copy include/secrets.example.h).
 
 #include <Arduino.h>
@@ -22,6 +24,7 @@
 #include "fonts/NotoSansMedium24.h"
 
 #include "secrets.h"
+#include "common_ca.h"
 #include "weatherflow_ca.h"
 
 #ifndef REFRESH_MINUTES
@@ -29,6 +32,16 @@
 #endif
 #ifndef RETRY_MINUTES
 #define RETRY_MINUTES 5
+#endif
+#ifndef DISPLAY_URL  // unset = built-in Tempest screen
+#define DISPLAY_URL ""
+#endif
+#ifndef DISPLAY_TOKEN
+#define DISPLAY_TOKEN ""
+#endif
+#ifndef TEMPEST_STATION_ID  // not needed in remote layout mode
+#define TEMPEST_STATION_ID 0
+#define TEMPEST_TOKEN ""
 #endif
 #ifndef WIFI_SECONDARY_SSID
 #define WIFI_SECONDARY_SSID ""
@@ -124,10 +137,10 @@ static bool connectWifi() {
 
 // ------------------------------------------------------------------ fetch
 
-// Reads an HTTPS body for ArduinoJson, waiting for data (up to 20 s of silence) and counting bytes.
+// Reads an HTTP(S) body for ArduinoJson, waiting for data (up to 20 s of silence) and counting bytes.
 // Arduino's own Stream reads give up early on TLS and cut large bodies short ("IncompleteInput").
 struct PatientReader {
-  WiFiClientSecure &c;
+  WiFiClient &c;  // WiFiClientSecure is a WiFiClient, so this serves http and https
   size_t bytes = 0;
   int last = 0;
   const char *why = "end of JSON";
@@ -403,6 +416,184 @@ static void drawError(const String &message) {
   } while (display.nextPage());
 }
 
+// ------------------------------------------------------------------ remote layout (docs/LAYOUT.md)
+//
+// With DISPLAY_URL set, each wake fetches a JSON layout (a plain file, or a Home Assistant
+// /api/states/<entity> object with the layout in its attributes) and draws its elements.
+
+RTC_DATA_ATTR uint32_t lastLayoutCrc = 0;          // skip the redraw when the layout is unchanged
+RTC_DATA_ATTR uint16_t remoteRefreshMinutes = 0;   // "refresh_minutes" from the layout; 0 = default
+
+struct FontEntry {
+  const char *name;
+  const GFXfont *font;
+  const char *smaller;  // next font down when "fit" needs it
+};
+static const FontEntry FONTS[] = {
+    {"digits150", &NotoSansBold150Digits, "bold46"},  // digits, minus and degree sign only
+    {"bold46", &NotoSansBold46, "bold34"},
+    {"bold34", &NotoSansBold34, "bold24"},
+    {"bold24", &NotoSansBold24, "medium18"},
+    {"medium24", &NotoSansMedium24, "medium18"},
+    {"medium18", &NotoSansMedium18, nullptr},
+};
+
+static const FontEntry *findFont(const char *name) {
+  for (const FontEntry &f : FONTS)
+    if (!strcmp(f.name, name)) return &f;
+  return &FONTS[4];  // medium24
+}
+
+// JSON text is UTF-8; the fonts are single-byte (ASCII + degree sign). Map Latin-1 characters
+// (e.g. "°" = C2 B0) to their byte; anything else becomes '?'.
+static String fontText(const char *s) {
+  String out;
+  for (const uint8_t *p = (const uint8_t *)s; *p; p++) {
+    if (*p < 0x80) out += (char)*p;
+    else if ((*p == 0xC2 || *p == 0xC3) && (p[1] & 0xC0) == 0x80) {
+      out += (char)(((*p & 0x03) << 6) | (p[1] & 0x3F));
+      p++;
+    } else {
+      out += '?';
+      while ((p[1] & 0xC0) == 0x80) p++;  // skip the rest of this UTF-8 sequence
+    }
+  }
+  return out;
+}
+
+static uint16_t colorOf(JsonVariantConst v, uint16_t fallback) {
+  const char *s = v | "";
+  if (!strcmp(s, "white")) return GxEPD_WHITE;
+  if (!strcmp(s, "black")) return GxEPD_BLACK;
+  return fallback;
+}
+
+static void drawElement(JsonObjectConst e) {
+  const char *type = e["type"] | "";
+  int x = e["x"] | 0, y = e["y"] | 0, w = e["w"] | 0, h = e["h"] | 0;
+  int width = max(1, e["width"] | 1);  // stroke width for outlines and lines
+  uint16_t color = colorOf(e["color"], GxEPD_BLACK);
+
+  if (!strcmp(type, "text")) {
+    const FontEntry *f = findFont(e["font"] | "medium24");
+    String s = fontText(e["text"] | "");
+    int fit = e["fit"] | 0;
+    while (fit > 0 && f->smaller && textWidth(s, f->font) > fit) f = findFont(f->smaller);
+    const char *al = e["align"] | "left";
+    display.setTextColor(color);
+    text(s, x, y, f->font, !strcmp(al, "center") ? CENTER : !strcmp(al, "right") ? RIGHT : LEFT);
+  } else if (!strcmp(type, "rect")) {
+    int r = e["radius"] | 0;
+    if (e["fill"] | false) {
+      if (r) display.fillRoundRect(x, y, w, h, r, color);
+      else display.fillRect(x, y, w, h, color);
+    } else {
+      for (int i = 0; i < width && w - 2 * i > 0 && h - 2 * i > 0; i++) {
+        if (r) display.drawRoundRect(x + i, y + i, w - 2 * i, h - 2 * i, max(0, r - i), color);
+        else display.drawRect(x + i, y + i, w - 2 * i, h - 2 * i, color);
+      }
+    }
+  } else if (!strcmp(type, "line")) {
+    int x2 = e["x2"] | x, y2 = e["y2"] | y;
+    if (y == y2) display.fillRect(min(x, x2), y - width / 2, abs(x2 - x) + 1, width, color);
+    else if (x == x2) display.fillRect(x - width / 2, min(y, y2), width, abs(y2 - y) + 1, color);
+    else
+      for (int i = 0; i < width; i++) {  // diagonal: thicken across the dominant direction
+        int o = i - width / 2;
+        if (abs(x2 - x) > abs(y2 - y)) display.drawLine(x, y + o, x2, y2 + o, color);
+        else display.drawLine(x + o, y, x2 + o, y2, color);
+      }
+  } else if (!strcmp(type, "circle")) {
+    int r = e["r"] | 0;
+    if (e["fill"] | false) display.fillCircle(x, y, r, color);
+    else
+      for (int i = 0; i < width && r - i > 0; i++) display.drawCircle(x, y, r - i, color);
+  } else {
+    Serial.printf("layout: unknown element type \"%s\" skipped\n", type);
+  }
+}
+
+static void drawLayout(JsonObjectConst root) {
+  uint16_t bg = colorOf(root["background"], GxEPD_WHITE);
+  display.setFullWindow();
+  display.firstPage();
+  do {
+    display.fillScreen(bg);
+    for (JsonObjectConst e : root["elements"].as<JsonArrayConst>()) drawElement(e);
+  } while (display.nextPage());
+}
+
+// CRC-32 of what gets drawn, to skip identical redraws (Home Assistant's last_updated etc. excluded).
+struct CrcWriter {
+  uint32_t crc = 0xFFFFFFFF;
+  size_t write(uint8_t b) {
+    crc ^= b;
+    for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320 & -(crc & 1));
+    return 1;
+  }
+  size_t write(const uint8_t *buf, size_t n) {
+    for (size_t i = 0; i < n; i++) write(buf[i]);
+    return n;
+  }
+};
+
+// Fetch DISPLAY_URL into doc; root points at the layout object. Returns false with lastError set.
+static bool fetchLayout(JsonDocument &doc, JsonObjectConst &root) {
+  bool https = !strncmp(DISPLAY_URL, "https://", 8);
+  WiFiClient plain;
+  WiFiClientSecure secure;
+  if (https) {
+    if (!syncClock()) return false;
+    secure.setCACert(DISPLAY_CA);
+  }
+  WiFiClient &client = https ? secure : plain;
+  HTTPClient http;
+  http.useHTTP10(true);
+  http.setTimeout(20000);
+  if (!http.begin(client, DISPLAY_URL)) {
+    lastError = "Bad DISPLAY_URL";
+    return false;
+  }
+  if (*DISPLAY_TOKEN) http.addHeader("Authorization", String("Bearer ") + DISPLAY_TOKEN);
+  int code = http.GET();
+  if (code != 200) {
+    if (code < 0) {
+      char tls[96] = "";
+      if (https) secure.lastError(tls, sizeof tls);
+      Serial.printf("layout: %s %s\n", HTTPClient::errorToString(code).c_str(), tls);
+      lastError = "Couldn't reach the display server";
+    } else {
+      lastError = code == 401 ? "Display server: bad token (401)" : "Display server error " + String(code);
+    }
+    http.end();
+    return false;
+  }
+  int size = http.getSize();
+  if (size > 64000) {
+    lastError = "Layout too large (" + String(size / 1024) + " KB)";
+    http.end();
+    return false;
+  }
+  PatientReader body{client};
+  DeserializationError err = deserializeJson(doc, body);
+  http.end();
+  Serial.printf("layout: json %s, %u bytes, free heap %u\n", err.c_str(), (unsigned)body.bytes,
+                (unsigned)ESP.getFreeHeap());
+  if (err) {
+    lastError = String("Layout JSON: ") + err.c_str();
+    return false;
+  }
+  // A Home Assistant state object carries the layout in "attributes".
+  root = doc["attributes"].is<JsonObjectConst>() ? doc["attributes"].as<JsonObjectConst>() : doc.as<JsonObjectConst>();
+  if (!root["elements"].is<JsonArrayConst>()) {
+    lastError = "Layout has no \"elements\" list";
+    return false;
+  }
+  int refresh = root["refresh_minutes"] | 0;
+  remoteRefreshMinutes = (refresh >= 1 && refresh <= 1440) ? refresh : 0;
+  return true;
+}
+
 // ------------------------------------------------------------------ main
 
 static void sleepFor(uint32_t minutes) {
@@ -429,14 +620,34 @@ void setup() {
   display.init(0, true, 2, false);  // no debug serial; full refresh on first draw
   display.setRotation(0);
 
-  Weather w;
-  bool ok = connectWifi() && syncClock() && fetchWeather(w);
-  if (ok) {
-    if (!fetchRainObs(w)) Serial.println("rain unavailable; showing --");
-    failures = 0;
-    drawWeather(w);
-    Serial.println("drawn");
-  } else {
+  bool ok;
+  if (*DISPLAY_URL) {  // remote layout mode (e.g. Home Assistant)
+    JsonDocument doc;
+    JsonObjectConst root;
+    ok = connectWifi() && fetchLayout(doc, root);
+    if (ok) {
+      failures = 0;
+      CrcWriter crc;
+      serializeJson(root, crc);
+      if (coldBoot || crc.crc != lastLayoutCrc) {
+        drawLayout(root);
+        lastLayoutCrc = crc.crc;
+        Serial.println("drawn");
+      } else {
+        Serial.println("layout unchanged; screen left as is");
+      }
+    }
+  } else {  // built-in Tempest screen
+    Weather w;
+    ok = connectWifi() && syncClock() && fetchWeather(w);
+    if (ok) {
+      if (!fetchRainObs(w)) Serial.println("rain unavailable; showing --");
+      failures = 0;
+      drawWeather(w);
+      Serial.println("drawn");
+    }
+  }
+  if (!ok) {
     failures++;
     Serial.printf("update failed (%lu in a row): %s\n", (unsigned long)failures, lastError.c_str());
     // Keep the last good screen for short outages; show the problem once it persists (or at power-on).
@@ -448,7 +659,7 @@ void setup() {
     Serial.println("cold boot: staying awake 30 s for reflashing");
     while (millis() - bootMs < REFLASH_WINDOW_MS) delay(100);
   }
-  sleepFor(ok ? REFRESH_MINUTES : RETRY_MINUTES);
+  sleepFor(ok ? (remoteRefreshMinutes ? remoteRefreshMinutes : REFRESH_MINUTES) : RETRY_MINUTES);
 }
 
 void loop() {}

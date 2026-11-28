@@ -1,0 +1,362 @@
+{
+ "refresh_minutes": 15,
+ "background": "white",
+ "elements": [
+  {
+   "type": "text",
+   "x": 24,
+   "y": 44,
+   "text": "Friday, Nov 27",
+   "font": "bold34",
+   "fit": 480
+  },
+  {
+   "type": "text",
+   "x": 776,
+   "y": 44,
+   "text": "Partly Cloudy",
+   "font": "medium24",
+   "align": "right",
+   "fit": 260
+  },
+  {
+   "type": "rect",
+   "x": 24,
+   "y": 62,
+   "w": 752,
+   "h": 3,
+   "fill": true
+  },
+  {
+   "type": "text",
+   "x": 200,
+   "y": 205,
+   "text": "72°",
+   "font": "digits150",
+   "align": "center",
+   "fit": 360
+  },
+  {
+   "type": "text",
+   "x": 200,
+   "y": 250,
+   "text": "Feels like 68°",
+   "font": "medium24",
+   "align": "center"
+  },
+  {
+   "type": "text",
+   "x": 200,
+   "y": 285,
+   "text": "High 75°   Low 58°",
+   "font": "medium24",
+   "align": "center"
+  },
+  {
+   "type": "rect",
+   "x": 398,
+   "y": 84,
+   "w": 2,
+   "h": 220,
+   "fill": true
+  },
+  {
+   "type": "text",
+   "x": 424,
+   "y": 104,
+   "text": "Wind",
+   "font": "medium18"
+  },
+  {
+   "type": "text",
+   "x": 424,
+   "y": 138,
+   "text": "12 mph NNW",
+   "font": "bold34",
+   "fit": 176
+  },
+  {
+   "type": "text",
+   "x": 612,
+   "y": 104,
+   "text": "Gusts",
+   "font": "medium18"
+  },
+  {
+   "type": "text",
+   "x": 612,
+   "y": 138,
+   "text": "18 mph",
+   "font": "bold34",
+   "fit": 176
+  },
+  {
+   "type": "text",
+   "x": 424,
+   "y": 178,
+   "text": "Humidity",
+   "font": "medium18"
+  },
+  {
+   "type": "text",
+   "x": 424,
+   "y": 212,
+   "text": "45%",
+   "font": "bold34",
+   "fit": 176
+  },
+  {
+   "type": "text",
+   "x": 612,
+   "y": 178,
+   "text": "UV index",
+   "font": "medium18"
+  },
+  {
+   "type": "text",
+   "x": 612,
+   "y": 212,
+   "text": "3",
+   "font": "bold34",
+   "fit": 176
+  },
+  {
+   "type": "text",
+   "x": 424,
+   "y": 252,
+   "text": "Rain, past hr",
+   "font": "medium18"
+  },
+  {
+   "type": "text",
+   "x": 424,
+   "y": 286,
+   "text": "0.00 in",
+   "font": "bold34",
+   "fit": 176
+  },
+  {
+   "type": "text",
+   "x": 612,
+   "y": 252,
+   "text": "Rain today",
+   "font": "medium18"
+  },
+  {
+   "type": "text",
+   "x": 612,
+   "y": 286,
+   "text": "0.12 in",
+   "font": "bold34",
+   "fit": 176
+  },
+  {
+   "type": "rect",
+   "x": 24,
+   "y": 318,
+   "w": 752,
+   "h": 2,
+   "fill": true
+  },
+  {
+   "type": "text",
+   "x": 86,
+   "y": 350,
+   "text": "1 PM",
+   "font": "medium24",
+   "align": "center"
+  },
+  {
+   "type": "text",
+   "x": 86,
+   "y": 398,
+   "text": "73°",
+   "font": "bold46",
+   "align": "center"
+  },
+  {
+   "type": "text",
+   "x": 86,
+   "y": 428,
+   "text": "10% rain",
+   "font": "medium18",
+   "align": "center"
+  },
+  {
+   "type": "text",
+   "x": 211,
+   "y": 350,
+   "text": "2 PM",
+   "font": "medium24",
+   "align": "center"
+  },
+  {
+   "type": "text",
+   "x": 211,
+   "y": 398,
+   "text": "74°",
+   "font": "bold46",
+   "align": "center"
+  },
+  {
+   "type": "text",
+   "x": 211,
+   "y": 428,
+   "text": "10% rain",
+   "font": "medium18",
+   "align": "center"
+  },
+  {
+   "type": "rect",
+   "x": 149,
+   "y": 332,
+   "w": 1,
+   "h": 104,
+   "fill": true
+  },
+  {
+   "type": "text",
+   "x": 336,
+   "y": 350,
+   "text": "3 PM",
+   "font": "medium24",
+   "align": "center"
+  },
+  {
+   "type": "text",
+   "x": 336,
+   "y": 398,
+   "text": "74°",
+   "font": "bold46",
+   "align": "center"
+  },
+  {
+   "type": "text",
+   "x": 336,
+   "y": 428,
+   "text": "20% rain",
+   "font": "medium18",
+   "align": "center"
+  },
+  {
+   "type": "rect",
+   "x": 274,
+   "y": 332,
+   "w": 1,
+   "h": 104,
+   "fill": true
+  },
+  {
+   "type": "text",
+   "x": 461,
+   "y": 350,
+   "text": "4 PM",
+   "font": "medium24",
+   "align": "center"
+  },
+  {
+   "type": "text",
+   "x": 461,
+   "y": 398,
+   "text": "72°",
+   "font": "bold46",
+   "align": "center"
+  },
+  {
+   "type": "text",
+   "x": 461,
+   "y": 428,
+   "text": "30% rain",
+   "font": "medium18",
+   "align": "center"
+  },
+  {
+   "type": "rect",
+   "x": 399,
+   "y": 332,
+   "w": 1,
+   "h": 104,
+   "fill": true
+  },
+  {
+   "type": "text",
+   "x": 586,
+   "y": 350,
+   "text": "5 PM",
+   "font": "medium24",
+   "align": "center"
+  },
+  {
+   "type": "text",
+   "x": 586,
+   "y": 398,
+   "text": "70°",
+   "font": "bold46",
+   "align": "center"
+  },
+  {
+   "type": "text",
+   "x": 586,
+   "y": 428,
+   "text": "40% rain",
+   "font": "medium18",
+   "align": "center"
+  },
+  {
+   "type": "rect",
+   "x": 524,
+   "y": 332,
+   "w": 1,
+   "h": 104,
+   "fill": true
+  },
+  {
+   "type": "text",
+   "x": 711,
+   "y": 350,
+   "text": "6 PM",
+   "font": "medium24",
+   "align": "center"
+  },
+  {
+   "type": "text",
+   "x": 711,
+   "y": 398,
+   "text": "67°",
+   "font": "bold46",
+   "align": "center"
+  },
+  {
+   "type": "text",
+   "x": 711,
+   "y": 428,
+   "text": "20% rain",
+   "font": "medium18",
+   "align": "center"
+  },
+  {
+   "type": "rect",
+   "x": 649,
+   "y": 332,
+   "w": 1,
+   "h": 104,
+   "fill": true
+  },
+  {
+   "type": "rect",
+   "x": 24,
+   "y": 446,
+   "w": 752,
+   "h": 1,
+   "fill": true
+  },
+  {
+   "type": "text",
+   "x": 400,
+   "y": 470,
+   "text": "Source: Tempest via Home Assistant  |  Updated 3:45 PM",
+   "font": "medium18",
+   "align": "center"
+  }
+ ]
+}
