@@ -33,7 +33,7 @@ template:
       - variables:
           weather_entity: weather.tempest       # EDIT: same as above
           temperature: sensor.tempest_temperature
-          feels_like: sensor.tempest_feels_like
+          feels_like: ""                                  # optional: a feels-like sensor; empty = calculated
           humidity: sensor.tempest_humidity
           wind_speed: sensor.tempest_wind_speed
           wind_gust: sensor.tempest_wind_gust
@@ -63,6 +63,28 @@ template:
             {%- set cardinal = dirs[((deg | float / 22.5) + 0.5) | int % 16] if is_number(deg) else '' -%}
             {%- set hours = (hourly[weather_entity].forecast if hourly and weather_entity in hourly else [])[:6] -%}
             {%- set today = (daily[weather_entity].forecast if daily and weather_entity in daily else [{}])[0] -%}
+            {#- feels like: a sensor if given, else the weather entity's apparent temperature, else NWS
+                wind chill (<= 50 F, wind > 3 mph) / heat index (>= 80 F) from temperature, humidity and wind -#}
+            {%- set app = state_attr(weather_entity, 'apparent_temperature') -%}
+            {%- set t = states(temperature) -%}
+            {%- if is_number(states(feels_like)) -%}
+              {%- set feels = states(feels_like) | float -%}
+            {%- elif app is number -%}
+              {%- set feels = app -%}
+            {%- elif is_number(t) -%}
+              {%- set T = t | float -%}
+              {%- set R = states(humidity) | float(50) -%}
+              {%- set V = states(wind_speed) | float(0) -%}
+              {%- if T <= 50 and V > 3 -%}
+                {%- set feels = 35.74 + 0.6215 * T - 35.75 * V ** 0.16 + 0.4275 * T * V ** 0.16 -%}
+              {%- elif T >= 80 -%}
+                {%- set feels = -42.379 + 2.04901523 * T + 10.14333127 * R - 0.22475541 * T * R - 0.00683783 * T * T
+                                 - 0.05481717 * R * R + 0.00122874 * T * T * R + 0.00085282 * T * R * R - 0.00000199 * T * T * R * R -%}
+              {%- else -%}
+                {%- set feels = T -%}
+              {%- endif -%}
+            {%- endif -%}
+            {%- set feels_text = ((feels | round(0) | int) ~ '°') if feels is defined else '--' -%}
             {%- set ns = namespace(e=[]) -%}
             {#- header -#}
             {%- set ns.e = ns.e + [
@@ -73,7 +95,7 @@ template:
             {#- big temperature -#}
             {%- set ns.e = ns.e + [
                 {'type': 'text', 'x': 200, 'y': 205, 'font': 'digits150', 'align': 'center', 'fit': 360, 'text': num(temperature) ~ '°'},
-                {'type': 'text', 'x': 200, 'y': 250, 'font': 'medium24', 'align': 'center', 'text': 'Feels like ' ~ num(feels_like) ~ '°'},
+                {'type': 'text', 'x': 200, 'y': 250, 'font': 'medium24', 'align': 'center', 'text': 'Feels like ' ~ feels_text},
                 {'type': 'text', 'x': 200, 'y': 285, 'font': 'medium24', 'align': 'center',
                  'text': ('High ' ~ (today.temperature | round(0) | int) ~ '°   Low ' ~ (today.templow | round(0) | int) ~ '°')
                          if today.temperature is defined and today.templow is defined else ''},
