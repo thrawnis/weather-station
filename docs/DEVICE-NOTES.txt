@@ -1,0 +1,39 @@
+=== WEATHER STATION DEVICE NOTES (generic) ===
+Public template. The real notes for a specific panel live in docs/DEVICE-NOTES.local.txt (git-ignored),
+which is also written raw to the panel's flash at 0x290000 (start of the unused 'spiffs' partition):
+  write: pad to 4096 bytes, esptool --port <port> --before usb-reset write-flash 0x290000 notes.bin
+  read:  esptool --port <port> --before usb-reset read-flash 0x290000 0x1000 notes.bin && strings notes.bin
+
+HARDWARE
+- Seeed Studio XIAO 7.5" ePaper Panel, 800x480 mono, UC8179 (GxEPD2_750_T7), XIAO ESP32-C3 (buttons B=boot, R=reset)
+- ESP32-C3, RISC-V 160 MHz, Wi-Fi + BLE 5, 4 MB embedded flash
+- USB: native USB-Serial/JTAG 303a:1001 -> /dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_<MAC>-if00
+- E-paper SPI: SCK GPIO8, MOSI GPIO10, CS GPIO3, DC GPIO5, RST GPIO2, BUSY GPIO4
+
+FLASH LAYOUT (Arduino default)
+  nvs 0x9000 20K | otadata 0xe000 8K | app0 0x10000 1280K (firmware) | app1 0x150000 1280K
+  spiffs 0x290000 1408K (unused except the notes) | coredump 0x3f0000 64K
+
+FIRMWARE (PlatformIO/Arduino, src/main.cpp)
+- Each wake: Wi-Fi primary, then secondary (15 s each; last good one tried first), then
+  1) better_forecast for TEMPEST_STATION_ID: current conditions, today's high/low, next 6 hours
+  2) observations/device/TEMPEST_DEVICE_ID (Tempest ST), last 24 h of 1-min rows, summed for rain past 2 h / 24 h
+  then full e-ink redraw, hibernate panel, deep sleep REFRESH_MINUTES (default 15).
+- Failure: keep last screen, retry after RETRY_MINUTES (5); error screen at power-on or after 3 failures.
+- Cold boot (power-on/reset/flash): stays awake 30 s for reflashing. Timer wakes are only a few seconds.
+- Screen: date + conditions header; big temp (Noto Sans Bold 150 px); feels like, high/low;
+  tiles Wind, Gusts, Humidity, UV index (whole number), Rain past 2 hr, Rain past 24 hr
+  (values wider than the 188 px column drop from Bold 34 to Bold 24 px);
+  6-hour forecast (time, temp, % rain); footer "Source: Tempest | Updated <time>" (+ "backup Wi-Fi").
+- Rain 2 h / 24 h are computed (sum of 1-min sensor rain); Tempest only reports last 1 h / today / yesterday.
+- Fonts: Noto Sans Medium/Bold generated at exact sizes by tools/makefont.py (include/fonts/*.h).
+- Settings: include/secrets.h (git-ignored; template secrets.example.h): WIFI_PRIMARY/SECONDARY_*,
+  TEMPEST_STATION_ID, TEMPEST_DEVICE_ID, TEMPEST_TOKEN, REFRESH_MINUTES, RETRY_MINUTES.
+- Gotchas: JSON is read with a custom patient reader (Arduino Stream reads cut TLS bodies short ->
+  IncompleteInput). TLS uses setInsecure (no cert check).
+
+FLASHING
+- pio run -t upload. upload_flags use --before=usb-reset (a plain reset fails with "Write timeout").
+  Pin the port in local.ini (see local.ini.example). Board must be awake: hold B, tap R, release B.
+- Back up the original firmware first: esptool --before usb-reset read-flash 0 0x400000 backup/<name>.bin
+=== END ===

@@ -1,0 +1,9 @@
+.pio/
+.vscode/
+include/secrets.h
+backup/
+.venv/
+.claude/settings.local.json
+build/
+local.ini
+docs/*.local.txt
