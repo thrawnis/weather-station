@@ -17,18 +17,18 @@ FLASH LAYOUT (Arduino default)
 FIRMWARE (PlatformIO/Arduino, src/main.cpp)
 - Each wake: Wi-Fi primary, then secondary (15 s each; last good one tried first), then
   1) better_forecast for TEMPEST_STATION_ID: current conditions, today's high/low, next 6 hours
-  2) observations/device/TEMPEST_DEVICE_ID (Tempest ST), last 24 h of 1-min rows, summed for rain past 2 h / 24 h
+  2) observations/station/<station> (~2 KB, metric): precip_accum_last_1hr and precip_accum_local_day
   then full e-ink redraw, hibernate panel, deep sleep REFRESH_MINUTES (default 15).
 - Failure: keep last screen, retry after RETRY_MINUTES (5); error screen at power-on or after 3 failures.
 - Cold boot (power-on/reset/flash): stays awake 30 s for reflashing. Timer wakes are only a few seconds.
 - Screen: date + conditions header; big temp (Noto Sans Bold 150 px); feels like, high/low;
-  tiles Wind, Gusts, Humidity, UV index (whole number), Rain past 2 hr, Rain past 24 hr
+  tiles Wind, Gusts, Humidity, UV index (whole number), Rain past hr, Rain today
   (values wider than the 188 px column drop from Bold 34 to Bold 24 px);
   6-hour forecast (time, temp, % rain); footer "Source: Tempest | Updated <time>" (+ "backup Wi-Fi").
-- Rain 2 h / 24 h are computed (sum of 1-min sensor rain); Tempest only reports last 1 h / today / yesterday.
+- Rain tiles show values Tempest reports directly (past 1 h, today), converted mm -> in.
 - Fonts: Noto Sans Medium/Bold generated at exact sizes by tools/makefont.py (include/fonts/*.h).
 - Settings: include/secrets.h (git-ignored; template secrets.example.h): WIFI_PRIMARY/SECONDARY_*,
-  TEMPEST_STATION_ID, TEMPEST_DEVICE_ID, TEMPEST_TOKEN, REFRESH_MINUTES, RETRY_MINUTES.
+  TEMPEST_STATION_ID, TEMPEST_TOKEN, REFRESH_MINUTES, RETRY_MINUTES.
 - Gotchas: JSON is read with a custom patient reader (Arduino Stream reads cut TLS bodies short ->
   IncompleteInput). TLS uses setInsecure (no cert check).
 

@@ -63,9 +63,9 @@ struct Weather {
   int tzOffsetMin = 0;
   String conditions, windDir;
   float temp = 0, feels = 0, wind = 0, gust = 0, uv = 0;
-  float rain2h = 0, rain24h = 0;  // inches, summed from the sensor's minute history
+  float rain1h = 0, rainToday = 0;  // inches, from the station's latest observation
   int humidity = 0, high = 0, low = 0;
-  bool haveHighLow = false, haveRainHistory = false;
+  bool haveHighLow = false, haveRain = false;
   Hour hours[6];
   int nHours = 0;
 };
@@ -108,6 +108,32 @@ static bool connectWifi() {
 
 // ------------------------------------------------------------------ fetch
 
+// Reads an HTTPS body for ArduinoJson, waiting for data (up to 20 s of silence) and counting bytes.
+// Arduino's own Stream reads give up early on TLS and cut large bodies short ("IncompleteInput").
+struct PatientReader {
+  WiFiClientSecure &c;
+  size_t bytes = 0;
+  int last = 0;
+  const char *why = "end of JSON";
+  int read() {
+    uint32_t start = millis();
+    while (!c.available()) {
+      if (!c.connected()) return why = "server closed", -1;
+      if (millis() - start > 20000) return why = "20 s without data", -1;
+      delay(2);
+    }
+    int ch = c.read();
+    if (ch < 0) return why = "read error", -1;
+    bytes++;
+    return last = ch;
+  }
+  size_t readBytes(char *buf, size_t n) {
+    size_t i = 0;
+    for (int ch; i < n && (ch = read()) >= 0;) buf[i++] = (char)ch;
+    return i;
+  }
+};
+
 static bool fetchWeather(Weather &w) {
   char url[320];
   snprintf(url, sizeof url,
@@ -146,31 +172,7 @@ static bool fetchWeather(Weather &w) {
   df["air_temp_high"] = true;
   df["air_temp_low"] = true;
 
-  // The body is ~90 KB over TLS. Read it through a patient reader that waits for data (up to
-  // 20 s of silence) and counts bytes, so a short read can be diagnosed from the serial log.
-  struct Reader {
-    WiFiClientSecure &c;
-    size_t bytes = 0;
-    int last = 0;
-    const char *why = "end of JSON";
-    int read() {
-      uint32_t start = millis();
-      while (!c.available()) {
-        if (!c.connected()) return why = "server closed", -1;
-        if (millis() - start > 20000) return why = "20 s without data", -1;
-        delay(2);
-      }
-      int ch = c.read();
-      if (ch < 0) return why = "read error", -1;
-      bytes++;
-      return last = ch;
-    }
-    size_t readBytes(char *buf, size_t n) {
-      size_t i = 0;
-      for (int ch; i < n && (ch = read()) >= 0;) buf[i++] = (char)ch;
-      return i;
-    }
-  } body{client};
+  PatientReader body{client};
   Serial.printf("http: 200, size header %d, free heap %u\n", http.getSize(), (unsigned)ESP.getFreeHeap());
   JsonDocument doc;
   DeserializationError err = deserializeJson(doc, body, DeserializationOption::Filter(filter));
@@ -217,15 +219,12 @@ static bool fetchWeather(Weather &w) {
   return true;
 }
 
-// Rain over the past 2 h and 24 h, from the Tempest sensor's 1-minute observations. The 24 h
-// response is ~125 KB, so it is parsed as it streams in, keeping only running totals.
-// Each row of "obs" is [time, ..., rain_mm_in_this_minute (index 12), ...].
-static bool fetchRainHistory(Weather &w) {
-  long now = w.time;
-  char url[256];
-  snprintf(url, sizeof url,
-           "https://swd.weatherflow.com/swd/rest/observations/device/%d?time_start=%ld&time_end=%ld&token=%s",
-           (int)TEMPEST_DEVICE_ID, now - 86400L, now, TEMPEST_TOKEN);
+// Rain in the past hour and so far today, as reported by the station's latest observation (~2 KB).
+// Observation values are always metric (mm), whatever units the station is set to.
+static bool fetchRainObs(Weather &w) {
+  char url[200];
+  snprintf(url, sizeof url, "https://swd.weatherflow.com/swd/rest/observations/station/%d?token=%s",
+           (int)TEMPEST_STATION_ID, TEMPEST_TOKEN);
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient http;
@@ -234,70 +233,26 @@ static bool fetchRainHistory(Weather &w) {
   if (!http.begin(client, url)) return false;
   int code = http.GET();
   if (code != 200) {
-    Serial.printf("rain history: http %d\n", code);
+    Serial.printf("rain obs: http %d\n", code);
     http.end();
     return false;
   }
-
-  Stream &s = http.getStream();
-  s.setTimeout(20000);
-  uint32_t deadline = millis() + 45000;
-  auto next = [&]() -> int {
-    while (!s.available()) {
-      if (!client.connected() || millis() > deadline) return -1;
-      delay(1);
-    }
-    return s.read();
-  };
-
-  // Skip to the value of the "obs" key.
-  static const char key[] = "\"obs\"";
-  int matched = 0, c;
-  while (key[matched] && (c = next()) >= 0) matched = c == key[matched] ? matched + 1 : (c == '"' ? 1 : 0);
-  if (key[matched]) {
-    http.end();
-    return false;
-  }
-
-  float mm2h = 0, mm24h = 0;
-  int depth = 0, field = 0, rows = 0;
-  long rowTime = 0;
-  float rowRain = 0;
-  char buf[24];
-  int len = 0;
-  auto commit = [&]() {
-    buf[len] = 0;
-    if (field == 0) rowTime = atol(buf);
-    if (field == 12) rowRain = atof(buf);  // "null" reads as 0
-    len = 0;
-  };
-  while ((c = next()) >= 0) {
-    if (c == '[') {
-      if (++depth == 2) field = 0, len = 0, rowTime = 0, rowRain = 0;
-    } else if (c == ',' && depth == 2) {
-      commit();
-      field++;
-    } else if (c == ']') {
-      if (depth == 2) {
-        commit();
-        rows++;
-        if (rowTime > now - 86400L) mm24h += rowRain;
-        if (rowTime > now - 7200L) mm2h += rowRain;
-      }
-      if (--depth <= 0) break;
-    } else if (depth == 2 && len < (int)sizeof buf - 1 && c > ' ') {
-      buf[len++] = (char)c;
-    }
-  }
+  JsonDocument filter;
+  filter["obs"][0]["precip_accum_last_1hr"] = true;
+  filter["obs"][0]["precip_accum_local_day"] = true;
+  PatientReader body{client};
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, body, DeserializationOption::Filter(filter));
   http.end();
-  if (depth > 0 || rows == 0) {
-    Serial.printf("rain history: incomplete (%d rows)\n", rows);
+  JsonObject o = doc["obs"][0];
+  if (err || o.isNull() || o["precip_accum_local_day"].isNull()) {
+    Serial.printf("rain obs: %s\n", err ? err.c_str() : "fields missing");
     return false;
   }
-  w.rain2h = mm2h / 25.4f;
-  w.rain24h = mm24h / 25.4f;
-  w.haveRainHistory = true;
-  Serial.printf("rain history: %d rows, 2 h %.2f in, 24 h %.2f in\n", rows, w.rain2h, w.rain24h);
+  w.rain1h = (o["precip_accum_last_1hr"] | 0.0f) / 25.4f;
+  w.rainToday = (o["precip_accum_local_day"] | 0.0f) / 25.4f;
+  w.haveRain = true;
+  Serial.printf("rain obs: 1 h %.2f in, today %.2f in\n", w.rain1h, w.rainToday);
   return true;
 }
 
@@ -380,8 +335,8 @@ static void drawWeather(const Weather &w) {
         {"Gusts", String(lroundf(w.gust)) + " mph"},
         {"Humidity", String(w.humidity) + "%"},
         {"UV index", String(lroundf(w.uv))},
-        {"Rain, past 2 hr", w.haveRainHistory ? String(w.rain2h, 2) + " in" : String("--")},
-        {"Rain, past 24 hr", w.haveRainHistory ? String(w.rain24h, 2) + " in" : String("--")},
+        {"Rain, past hr", w.haveRain ? String(w.rain1h, 2) + " in" : String("--")},
+        {"Rain today", w.haveRain ? String(w.rainToday, 2) + " in" : String("--")},
     };
     for (int i = 0; i < 6; i++) {
       int x = 424 + (i % 2) * 188, y = 84 + (i / 2) * 74;
@@ -452,7 +407,7 @@ void setup() {
   Weather w;
   bool ok = connectWifi() && fetchWeather(w);
   if (ok) {
-    if (!fetchRainHistory(w)) Serial.println("rain history unavailable; showing --");
+    if (!fetchRainObs(w)) Serial.println("rain unavailable; showing --");
     failures = 0;
     drawWeather(w);
     Serial.println("drawn");
