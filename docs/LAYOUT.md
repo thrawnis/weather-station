@@ -16,7 +16,8 @@ python3 tools/preview_layout.py examples/weather-layout.json preview.png
 |---|---|---|
 | Home Assistant **script**, pasted in the UI (recommended) | `http://<ha>:8123/api/services/script/e_ink_display_layout?return_response` | long-lived access token |
 | Home Assistant template sensor (`configuration.yaml`) | `http://<ha>:8123/api/states/sensor.e_ink_display` | long-lived access token |
-| Any static file (e.g. HA's `www` folder → `/local/…`) | `http://<ha>:8123/local/eink.json` | not needed |
+| Public file written by Home Assistant (`examples/home-assistant/eink_display_file.yaml`) | `http://<ha>:8123/local/weather-station.json` | not needed |
+| Any other static JSON file | its URL | not needed |
 
 An `/api/services/…` URL is called with a POST and the layout is read from the script's
 `service_response`; for a state object it is read from `attributes`; a plain file is used as is. `https://` works with certificate checks (Let's Encrypt, Google, DigiCert and Amazon roots
@@ -80,3 +81,6 @@ at the top of either):
   wakes. Test it in Developer tools > Actions: the response is the layout.
 - `examples/home-assistant/eink_display.yaml`: a trigger-based **template sensor** for
   `configuration.yaml`, rebuilt every 5 minutes.
+- `examples/home-assistant/eink_display_file.yaml`: the script plus a `shell_command` and a 5-minute
+  automation that publish `/local/weather-station.json`, so the panel needs **no token**. The file
+  holds only what is drawn (no entity IDs or names), but anyone who can reach Home Assistant can read it.

@@ -21,7 +21,8 @@ FIRMWARE (PlatformIO/Arduino, src/main.cpp)
   then full e-ink redraw, hibernate panel, deep sleep REFRESH_MINUTES (default 15).
 - Remote layout mode (DISPLAY_URL + DISPLAY_TOKEN in secrets.h): HA script via POST
   /api/services/script/e_ink_display_layout?return_response (reads service_response), or a GET of
-  /api/states/<sensor> (attributes) or a plain JSON file:
+  /api/states/<sensor> (attributes) or a plain JSON file, e.g. HA's public /local/weather-station.json
+  (no token; examples/home-assistant/eink_display_file.yaml). secrets.h section 3 picks mode A/B/C:
   fetch JSON layout (docs/LAYOUT.md: text/rect/line/circle, fonts, fit, refresh_minutes) and draw it;
   skips redraw if unchanged (CRC in RTC memory). Unset = built-in Tempest screen (below/above).
   Preview layouts: tools/preview_layout.py. HA: examples/home-assistant/eink_display_script.yaml (UI) or eink_display.yaml.
@@ -34,7 +35,7 @@ FIRMWARE (PlatformIO/Arduino, src/main.cpp)
 - Rain tiles show values Tempest reports directly (past 1 h, today), converted mm -> in.
 - Fonts: Noto Sans Medium/Bold generated at exact sizes by tools/makefont.py (include/fonts/*.h).
 - Settings: include/secrets.h (git-ignored; template secrets.example.h): WIFI_PRIMARY/SECONDARY_*,
-  TEMPEST_STATION_ID, TEMPEST_TOKEN, REFRESH_MINUTES, RETRY_MINUTES.
+  TEMPEST_STATION_ID, TEMPEST_TOKEN, REFRESH_MINUTES, RETRY_MINUTES, DISPLAY_URL, DISPLAY_TOKEN.
 - Gotchas: JSON is read with a custom patient reader (Arduino Stream reads cut TLS bodies short ->
   IncompleteInput). TLS verifies swd.weatherflow.com against embedded roots
   (include/weatherflow_ca.h: Amazon Root CA 1-4 + Starfield G2, expire 2037-2040). Clock via NTP when unset.
