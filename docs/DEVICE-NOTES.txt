@@ -1,8 +1,8 @@
 === WEATHER STATION DEVICE NOTES (generic) ===
 Public template. The real notes for a specific panel live in docs/DEVICE-NOTES.local.txt (git-ignored),
-which is also written raw to the panel's flash at 0x290000 (start of the unused 'spiffs' partition):
-  write: pad to 4096 bytes, esptool --port <port> --before usb-reset write-flash 0x290000 notes.bin
-  read:  esptool --port <port> --before usb-reset read-flash 0x290000 0x1000 notes.bin && strings notes.bin
+which is also written raw to the panel's flash at 0x290000, 8 KB (start of the unused 'spiffs' partition):
+  write: pad to 8192 bytes, esptool --port <port> --before usb-reset write-flash 0x290000 notes.bin
+  read:  esptool --port <port> --before usb-reset read-flash 0x290000 0x2000 notes.bin && strings notes.bin
 
 HARDWARE
 - Seeed Studio XIAO 7.5" ePaper Panel, 800x480 mono, UC8179 (GxEPD2_750_T7), XIAO ESP32-C3 (buttons B=boot, R=reset)
@@ -27,15 +27,16 @@ FIRMWARE (PlatformIO/Arduino, src/main.cpp)
   (no token; examples/home-assistant/eink_display_file.yaml). secrets.h section 3 picks mode A/B/C:
   fetch JSON layout (docs/LAYOUT.md: text/rect/line/circle, fonts, fit, refresh_minutes) and draw it;
   skips redraw if unchanged (CRC in RTC memory). Unset = built-in Tempest screen (below/above).
-  Preview layouts: tools/preview_layout.py. HA: examples/home-assistant/eink_display_script.yaml (UI) or eink_display.yaml.
-- Failure: keep last screen, retry after RETRY_MINUTES (5); error screen at power-on or after 3 failures.
+  Preview: tools/preview_layout.py. HA: examples/home-assistant/eink_display_{script,file}.yaml.
+- Failure: keep last screen, retry after RETRY_MINUTES (5); error screen at power-on or after 3 failures,
+  naming the step (DNS / can't reach ip:port / TLS) for remote layouts.
 - Cold boot (power-on/reset/flash): stays awake 30 s for reflashing. Timer wakes are only a few seconds.
 - Screen: date + conditions header; big temp (Noto Sans Bold 150 px); feels like, high/low;
   tiles Wind, Gusts, Humidity, UV index (whole number), Rain past hr, Rain today
   (values wider than the 188 px column drop from Bold 34 to Bold 24 px);
   6-hour forecast (time, temp, % rain); footer "Source: Tempest | Updated <time>" (+ "backup Wi-Fi").
 - Rain tiles show values Tempest reports directly (past 1 h, today), converted mm -> in.
-- Fonts: Noto Sans Medium/Bold generated at exact sizes by tools/makefont.py (include/fonts/*.h).
+- Fonts: Noto Sans Medium/Bold at exact sizes, tools/makefont.py -> include/fonts/*.h.
 - Settings: include/secrets.h (git-ignored; template secrets.example.h): WIFI_PRIMARY/SECONDARY_*,
   TEMPEST_STATION_ID, TEMPEST_TOKEN, REFRESH_MINUTES, RETRY_MINUTES, DISPLAY_URL, DISPLAY_TOKEN.
 - Gotchas: JSON is read with a custom patient reader (Arduino Stream reads cut TLS bodies short ->
