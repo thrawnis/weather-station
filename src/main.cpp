@@ -12,8 +12,11 @@
 #include <HTTPClient.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <WiFiUdp.h>
 #include <esp_sleep.h>
+#include <esp_sntp.h>
 #include <lwip/dns.h>
+#include <sys/time.h>
 #include <time.h>
 
 // Noto Sans, rendered at exact sizes by tools/makefont.py (no scaling, so edges stay clean).
@@ -43,6 +46,9 @@
 #ifndef TEMPEST_STATION_ID  // not needed in remote layout mode
 #define TEMPEST_STATION_ID 0
 #define TEMPEST_TOKEN ""
+#endif
+#ifndef REFRESH_OFFSET_SECONDS  // -1 = plain interval; >= 0 = wake this many seconds after each period mark
+#define REFRESH_OFFSET_SECONDS -1
 #endif
 #ifndef DNS_SERVERS  // e.g. "10.0.0.2,10.0.0.3"; empty = the network's DNS only
 #define DNS_SERVERS ""
@@ -107,11 +113,75 @@ static bool joinNetwork(const char *label, const char *ssid, const char *passwor
   return false;
 }
 
-// Certificate checks need the real date. The clock keeps running through deep sleep, so after the
-// first sync (at power-on) this returns at once; SNTP still refreshes it in the background.
+// The clock is set over NTP on every wake, right after Wi-Fi joins: certificate checks need the real
+// date, and aligned refreshes need the exact second. One direct query (~0.1-0.3 s) instead of lwIP's
+// SNTP client, which waits a random 0-5 s before its first request. lwIP SNTP still runs as a backup.
+static const time_t CLOCK_VALID = 1735689600;  // 2025-01-01: anything earlier means "never set"
+static bool clockSynced = false;               // set over NTP during this wake
+
+static int64_t epochMs();
+
+static bool ntpQuery(const char *server) {
+  IPAddress ip;
+  if (!WiFi.hostByName(server, ip) || ip == IPAddress(0, 0, 0, 0)) return false;
+  WiFiUDP udp;
+  if (!udp.begin(4123)) return false;
+  uint8_t pkt[48] = {0x23};  // LI 0, version 4, mode 3 (client)
+  uint32_t sent = millis();
+  udp.beginPacket(ip, 123);
+  udp.write(pkt, sizeof pkt);
+  udp.endPacket();
+  while (millis() - sent < 1500) {
+    if (udp.parsePacket() >= 48 && udp.read(pkt, sizeof pkt) == 48) {
+      uint32_t rtt = millis() - sent;
+      uint32_t secs = (uint32_t)pkt[40] << 24 | pkt[41] << 16 | pkt[42] << 8 | pkt[43];
+      uint32_t frac = (uint32_t)pkt[44] << 24 | pkt[45] << 16 | pkt[46] << 8 | pkt[47];
+      udp.stop();
+      if (!secs) return false;
+      int64_t s = secs;
+      if (s < 2208988800LL) s += 4294967296LL;  // NTP era 1 (after 2036)
+      int64_t ms = (s - 2208988800LL) * 1000 + (int64_t)(((uint64_t)frac * 1000) >> 32) + rtt / 2;
+      int64_t before = epochMs();
+      struct timeval tv = {(time_t)(ms / 1000), (suseconds_t)((ms % 1000) * 1000)};
+      settimeofday(&tv, nullptr);
+      Serial.printf("clock: ntp ok, rtt %lu ms, corrected %+.2f s\n", (unsigned long)rtt, (ms - before) / 1000.0);
+      return true;
+    }
+    delay(5);
+  }
+  udp.stop();
+  return false;
+}
+
+static bool ntpSync() {
+  if (clockSynced) return true;
+  for (const char *server : {"time.google.com", "time.cloudflare.com", "pool.ntp.org"})
+    if (ntpQuery(server)) return clockSynced = true;
+  Serial.println("clock: ntp query failed");
+  return false;
+}
+
+static void startSntp() {  // background backup; harmless when ntpSync worked
+  static bool started = false;
+  if (!started) configTime(0, 0, "time.google.com", "pool.ntp.org", "time.cloudflare.com");
+  started = true;
+  ntpSync();
+}
+
+// True once the clock is known to be correct for this wake (tries NTP again if needed).
+static bool waitForSntp(uint32_t maxMs) {
+  uint32_t start = millis();
+  while (!clockSynced && millis() - start < maxMs) {
+    if (sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) return clockSynced = true;
+    if (ntpSync()) return true;
+    delay(200);
+  }
+  return clockSynced;
+}
+
 static bool syncClock() {
-  configTime(0, 0, "time.google.com", "pool.ntp.org", "time.cloudflare.com");
-  const time_t valid = 1735689600;  // 2025-01-01: anything earlier means "never set"
+  startSntp();
+  const time_t valid = CLOCK_VALID;
   uint32_t start = millis();
   while (time(nullptr) < valid && millis() - start < 10000) delay(100);
   if (time(nullptr) < valid) {
@@ -159,6 +229,7 @@ static bool connectWifi() {
     if (joinNetwork(i ? "secondary" : "primary", ssid[i], pass[i])) {
       lastGoodNetwork = i;
       applyDnsServers();
+      startSntp();
       return true;
     }
   }
@@ -454,6 +525,7 @@ static void drawError(const String &message) {
 
 RTC_DATA_ATTR uint32_t lastLayoutCrc = 0;          // skip the redraw when the layout is unchanged
 RTC_DATA_ATTR uint16_t remoteRefreshMinutes = 0;   // "refresh_minutes" from the layout; 0 = default
+RTC_DATA_ATTR int32_t remoteOffsetSeconds = -2;    // "refresh_offset_seconds"; -2 = not in layout, -1 = off
 
 struct FontEntry {
   const char *name;
@@ -658,17 +730,88 @@ static bool fetchLayout(JsonDocument &doc, JsonObjectConst &root) {
   }
   int refresh = root["refresh_minutes"] | 0;
   remoteRefreshMinutes = (refresh >= 1 && refresh <= 1440) ? refresh : 0;
+  remoteOffsetSeconds = root["refresh_offset_seconds"].is<int>() ? constrain(root["refresh_offset_seconds"].as<int>(), -1, 86399) : -2;
   return true;
 }
 
 // ------------------------------------------------------------------ main
 
-static void sleepFor(uint32_t minutes) {
-  Serial.printf("sleep %lu min\n", (unsigned long)minutes);
+// Sleep scheduling. With an offset set, wakes are aligned to the wall clock: offset seconds after
+// each multiple of the refresh period (e.g. 15 min + 15 s -> :00:15, :15:15, :30:15, :45:15 UTC,
+// which is the same as local time for 15-minute periods in whole-quarter-hour time zones).
+// The deep-sleep timer runs on an internal RC clock that drifts, so the panel learns the timer's
+// speed (actual vs requested sleep, measured with the SNTP-corrected clock), aims a few seconds
+// early, and after Wi-Fi + SNTP waits out the remainder: the fetch starts on the planned second.
+RTC_DATA_ATTR int64_t sleepStartMs = 0;      // epoch ms when the last sleep began (0 = unknown)
+RTC_DATA_ATTR int64_t plannedWakeMs = 0;     // epoch ms of the planned fetch (aligned slot)
+RTC_DATA_ATTR int64_t requestedSleepMs = 0;  // what the timer was asked for
+RTC_DATA_ATTR int32_t timerPpm = 0;          // learned timer error: + = sleeps longer than asked
+RTC_DATA_ATTR bool timerLearned = false;
+RTC_DATA_ATTR bool alignedPlan = false;      // plannedWakeMs is an aligned slot worth waiting for
+static const int64_t AIM_EARLY_MS = 5000;    // wake this much before the slot, then wait
+
+static int64_t epochMs() {
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  return (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+}
+
+// After a timer wake: learn the timer's speed, then wait until the planned slot if we're early.
+static void onWakeTiming() {
+  if (!waitForSntp(6000)) {
+    Serial.println("clock: not synced; timing not adjusted");
+    return;
+  }
+  int64_t now = epochMs();
+  int64_t wokeAt = now - (int64_t)millis();
+  if (sleepStartMs > 0 && requestedSleepMs > 60000) {
+    int64_t actual = wokeAt - sleepStartMs;
+    int32_t ppm = (int32_t)((actual - requestedSleepMs) * 1000000LL / requestedSleepMs);
+    if (abs(ppm) < 100000) {  // ignore nonsense (e.g. a reset mid-sleep)
+      timerPpm = timerLearned ? (timerPpm + ppm) / 2 : ppm;
+      timerLearned = true;
+    }
+    Serial.printf("clock: woke %+.1f s from aim, timer %+ld ppm\n",
+                  (wokeAt - (plannedWakeMs - (alignedPlan ? AIM_EARLY_MS : 0))) / 1000.0, (long)timerPpm);
+  }
+  if (alignedPlan && plannedWakeMs > now && plannedWakeMs - now < 120000) {
+    Serial.printf("clock: waiting %.1f s for the slot\n", (plannedWakeMs - now) / 1000.0);
+    while (epochMs() < plannedWakeMs) delay(20);
+  }
+}
+
+static void scheduleSleep(bool ok) {
+  uint32_t minutes = ok ? (remoteRefreshMinutes ? remoteRefreshMinutes : REFRESH_MINUTES) : RETRY_MINUTES;
+  int offset = remoteOffsetSeconds >= -1 ? remoteOffsetSeconds : REFRESH_OFFSET_SECONDS;
+  waitForSntp(3000);
+  int64_t now = epochMs();
+  bool clockValid = now / 1000 > CLOCK_VALID;
+  bool aligned = ok && offset >= 0 && clockValid;
+
+  int64_t target = now + (int64_t)minutes * 60000;
+  int64_t sleepMs = target - now;
+  if (aligned) {
+    int64_t period = (int64_t)minutes * 60000, off = ((int64_t)offset * 1000) % period;
+    target = ((now - off) / period + 1) * period + off;
+    if (target - now < AIM_EARLY_MS + 5000) target += period;  // slot too close: take the next one
+    sleepMs = target - now - AIM_EARLY_MS;
+  }
+  int64_t request = sleepMs * 1000000LL / (1000000LL + timerPpm);  // undo the timer's known error
+
+  time_t t = target / 1000;
+  struct tm tm;
+  gmtime_r(&t, &tm);
+  Serial.printf("sleep %.0f s -> %s :%02d:%02d\n", sleepMs / 1000.0, aligned ? "fetch at slot" : "wake about",
+                tm.tm_min, tm.tm_sec);
+  sleepStartMs = clockValid ? now : 0;
+  plannedWakeMs = target;
+  requestedSleepMs = request;
+  alignedPlan = aligned;
+
   Serial.flush();
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
-  esp_sleep_enable_timer_wakeup((uint64_t)minutes * 60ULL * 1000000ULL);
+  esp_sleep_enable_timer_wakeup((uint64_t)request * 1000ULL);
   esp_deep_sleep_start();
 }
 
@@ -691,7 +834,7 @@ void setup() {
   if (*DISPLAY_URL) {  // remote layout mode (e.g. Home Assistant)
     JsonDocument doc;
     JsonObjectConst root;
-    ok = connectWifi() && fetchLayout(doc, root);
+    ok = connectWifi() && (coldBoot || (onWakeTiming(), true)) && fetchLayout(doc, root);
     if (ok) {
       failures = 0;
       CrcWriter crc;
@@ -706,7 +849,7 @@ void setup() {
     }
   } else {  // built-in Tempest screen
     Weather w;
-    ok = connectWifi() && syncClock() && fetchWeather(w);
+    ok = connectWifi() && (coldBoot || (onWakeTiming(), true)) && syncClock() && fetchWeather(w);
     if (ok) {
       if (!fetchRainObs(w)) Serial.println("rain unavailable; showing --");
       failures = 0;
@@ -726,7 +869,7 @@ void setup() {
     Serial.println("cold boot: staying awake 30 s for reflashing");
     while (millis() - bootMs < REFLASH_WINDOW_MS) delay(100);
   }
-  sleepFor(ok ? (remoteRefreshMinutes ? remoteRefreshMinutes : REFRESH_MINUTES) : RETRY_MINUTES);
+  scheduleSleep(ok);
 }
 
 void loop() {}

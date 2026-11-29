@@ -21,6 +21,10 @@ FIRMWARE (PlatformIO/Arduino, src/main.cpp)
   1) better_forecast for TEMPEST_STATION_ID: current conditions, today's high/low, next 6 hours
   2) observations/station/<station> (~2 KB, metric): precip_accum_last_1hr and precip_accum_local_day
   then full e-ink redraw, hibernate panel, deep sleep REFRESH_MINUTES (default 15).
+- Aligned refresh (REFRESH_OFFSET_SECONDS >= 0 or layout refresh_offset_seconds): fetch at offset s
+  after each period mark (UTC). Direct NTP query each wake (lwIP SNTP has a 0-5 s random start delay);
+  learns the RC sleep timer's error (ppm, RTC memory; this panel ~-9000 ppm = 0.9% fast),
+  wakes 5 s early and waits for the slot.
 - Remote layout mode (DISPLAY_URL + DISPLAY_TOKEN in secrets.h): HA script via POST
   /api/services/script/e_ink_display_layout?return_response (reads service_response), or a GET of
   /api/states/<sensor> (attributes) or a plain JSON file, e.g. HA's public /local/weather-station.json

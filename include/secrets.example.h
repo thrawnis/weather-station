@@ -23,6 +23,11 @@
 // After a failed update the panel retries after RETRY_MINUTES.
 #define REFRESH_MINUTES         15
 #define RETRY_MINUTES           5
+// Optional: align refreshes to the clock. With REFRESH_OFFSET_SECONDS >= 0 the panel wakes that many
+// seconds after every multiple of REFRESH_MINUTES (15 + 15 -> :00:15, :15:15, :30:15, :45:15), e.g.
+// just after Home Assistant regenerates the layout. -1 = plain interval. A layout's
+// "refresh_offset_seconds" overrides it.
+#define REFRESH_OFFSET_SECONDS  -1
 
 // =====================================================================================================
 // 3. What to show: use exactly ONE of A, B or C

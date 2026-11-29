@@ -40,6 +40,7 @@ Use a dedicated non-admin Home Assistant user for the token, and keep the token 
 | Field | Meaning |
 |---|---|
 | `refresh_minutes` | Optional, 1–1440. Overrides `REFRESH_MINUTES` until the layout says otherwise. |
+| `refresh_offset_seconds` | Optional. Align wakes to the clock: fetch this many seconds after every multiple of the refresh period (15 and 15 → :00:15, :15:15, :30:15, :45:15). `-1` = plain interval. Overrides `REFRESH_OFFSET_SECONDS`. |
 | `background` | `white` (default) or `black`. |
 | `elements` | Drawn in order: later elements paint over earlier ones. |
 
