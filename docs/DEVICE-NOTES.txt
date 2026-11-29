@@ -15,7 +15,9 @@ FLASH LAYOUT (Arduino default)
   spiffs 0x290000 1408K (unused except the notes) | coredump 0x3f0000 64K
 
 FIRMWARE (PlatformIO/Arduino, src/main.cpp)
-- Each wake: Wi-Fi primary, then secondary (15 s each; last good one tried first), then
+- Each wake: Wi-Fi primary, optional DNS_SERVERS
+  (split DNS) set first with network DNS as fallback, then secondary (15 s each; last good one tried first), optional DNS_SERVERS
+  (split DNS) set first with network DNS as fallback, then
   1) better_forecast for TEMPEST_STATION_ID: current conditions, today's high/low, next 6 hours
   2) observations/station/<station> (~2 KB, metric): precip_accum_last_1hr and precip_accum_local_day
   then full e-ink redraw, hibernate panel, deep sleep REFRESH_MINUTES (default 15).

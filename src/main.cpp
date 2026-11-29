@@ -13,6 +13,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <esp_sleep.h>
+#include <lwip/dns.h>
 #include <time.h>
 
 // Noto Sans, rendered at exact sizes by tools/makefont.py (no scaling, so edges stay clean).
@@ -42,6 +43,9 @@
 #ifndef TEMPEST_STATION_ID  // not needed in remote layout mode
 #define TEMPEST_STATION_ID 0
 #define TEMPEST_TOKEN ""
+#endif
+#ifndef DNS_SERVERS  // e.g. "10.0.0.2,10.0.0.3"; empty = the network's DNS only
+#define DNS_SERVERS ""
 #endif
 #ifndef WIFI_SECONDARY_SSID
 #define WIFI_SECONDARY_SSID ""
@@ -118,6 +122,32 @@ static bool syncClock() {
   return true;
 }
 
+// Optional DNS_SERVERS ("a.b.c.d,e.f.g.h"): asked before the network's own DNS (kept as a fallback).
+// For split DNS, where a local name only resolves to the LAN address on the home DNS servers.
+static void applyDnsServers() {
+  String list = DNS_SERVERS;
+  if (!list.length()) return;
+  IPAddress dhcp = WiFi.dnsIP(0);
+  int slot = 0;
+  while (list.length() && slot < DNS_MAX_SERVERS - 1) {
+    int comma = list.indexOf(',');
+    String one = comma < 0 ? list : list.substring(0, comma);
+    list = comma < 0 ? "" : list.substring(comma + 1);
+    one.trim();
+    IPAddress ip;
+    if (!ip.fromString(one)) continue;
+    ip_addr_t d;
+    IP_ADDR4(&d, ip[0], ip[1], ip[2], ip[3]);
+    dns_setserver(slot++, &d);
+  }
+  if (dhcp != IPAddress(0, 0, 0, 0)) {  // the network's DNS last, in case the configured ones are unreachable
+    ip_addr_t d;
+    IP_ADDR4(&d, dhcp[0], dhcp[1], dhcp[2], dhcp[3]);
+    dns_setserver(slot, &d);
+  }
+  Serial.printf("dns: %d configured server(s) first, network DNS as fallback\n", slot);
+}
+
 static bool connectWifi() {
   const char *ssid[2] = {WIFI_PRIMARY_SSID, WIFI_SECONDARY_SSID};
   const char *pass[2] = {WIFI_PRIMARY_PASSWORD, WIFI_SECONDARY_PASSWORD};
@@ -128,6 +158,7 @@ static bool connectWifi() {
     int i = (first + k) % 2;
     if (joinNetwork(i ? "secondary" : "primary", ssid[i], pass[i])) {
       lastGoodNetwork = i;
+      applyDnsServers();
       return true;
     }
   }
@@ -570,7 +601,28 @@ static bool fetchLayout(JsonDocument &doc, JsonObjectConst &root) {
       char tls[96] = "";
       if (https) secure.lastError(tls, sizeof tls);
       Serial.printf("layout: %s %s\n", HTTPClient::errorToString(code).c_str(), tls);
-      lastError = "Couldn't reach the display server";
+      // Find which step failed: name lookup, TCP connection, or TLS. (Host name not logged.)
+      String host = String(DISPLAY_URL).substring(String(DISPLAY_URL).indexOf("://") + 3);
+      host = host.substring(0, host.indexOf('/') < 0 ? host.length() : host.indexOf('/'));
+      uint16_t port = https ? 443 : 80;
+      if (host.indexOf(':') >= 0) {
+        port = host.substring(host.indexOf(':') + 1).toInt();
+        host = host.substring(0, host.indexOf(':'));
+      }
+      IPAddress ip;
+      Serial.printf("diag: panel %s, gateway %s, dns %s\n", WiFi.localIP().toString().c_str(),
+                    WiFi.gatewayIP().toString().c_str(), WiFi.dnsIP(0).toString().c_str());
+      if (!WiFi.hostByName(host.c_str(), ip) || ip == IPAddress(0, 0, 0, 0)) {
+        Serial.println("diag: name lookup failed");
+        lastError = "Panel can't look up the server name (DNS)";
+      } else {
+        WiFiClient probe;
+        bool tcp = probe.connect(ip, port, 5000);
+        probe.stop();
+        Serial.printf("diag: server name -> %s, port %u %s\n", ip.toString().c_str(), port,
+                      tcp ? "connects (TLS is the problem)" : "unreachable");
+        lastError = tcp ? "Secure connection to the server failed" : "Panel can't reach " + ip.toString() + ":" + port;
+      }
     } else if (code == 401) {
       lastError = "Display server: bad token (401)";
     } else if (code == 400 && action) {

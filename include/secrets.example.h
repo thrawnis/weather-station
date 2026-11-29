@@ -11,6 +11,11 @@
 #define WIFI_SECONDARY_SSID     "your-backup-network"
 #define WIFI_SECONDARY_PASSWORD "password"
 
+// Optional: DNS servers to ask first (comma-separated). Use when a name (e.g. your Home Assistant's
+// domain) only resolves to its LAN address on your home DNS ("split DNS"). The network's own DNS
+// stays as a fallback. Leave empty ("") to use the network's DNS only.
+#define DNS_SERVERS             ""
+
 // =====================================================================================================
 // 2. Refresh (minutes; the panel deep-sleeps in between)
 // =====================================================================================================
