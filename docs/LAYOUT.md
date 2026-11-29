@@ -45,7 +45,8 @@ Use a dedicated non-admin Home Assistant user for the token, and keep the token 
 | `elements` | Drawn in order: later elements paint over earlier ones. |
 
 The screen is 800 × 480 pixels, origin at the top left. Unknown element types and fields are ignored.
-If the layout is identical to the last one drawn, the panel skips the e-ink refresh.
+If `background` and `elements` (including any timestamp text) are identical to what is on screen, the
+panel skips the e-ink refresh. It always redraws after power-on or reset, and after its error screen.
 
 ### Elements
 

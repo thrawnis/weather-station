@@ -30,8 +30,10 @@ FIRMWARE (PlatformIO/Arduino, src/main.cpp)
   /api/states/<sensor> (attributes) or a plain JSON file, e.g. HA's public /local/weather-station.json
   (no token; examples/home-assistant/eink_display_file.yaml). secrets.h section 3 picks mode A/B/C:
   fetch JSON layout (docs/LAYOUT.md: text/rect/line/circle, fonts, fit, refresh_minutes) and draw it;
-  skips redraw if unchanged (CRC in RTC memory). Unset = built-in Tempest screen (below/above).
+  (see redraw rule below). Unset = built-in Tempest screen (below/above).
   Preview: tools/preview_layout.py. HA: examples/home-assistant/eink_display_{script,file}.yaml.
+- Redraw rule (both modes): e-ink refreshes only if visible data/timestamp changed (CRC in RTC memory);
+  always after power-on/reset and on the first success after the error screen.
 - Failure: keep last screen, retry after RETRY_MINUTES (5); error screen at power-on or after 3 failures,
   naming the step (DNS / can't reach ip:port / TLS) for remote layouts.
 - Cold boot (power-on/reset/flash): stays awake 30 s for reflashing. Timer wakes are only a few seconds.

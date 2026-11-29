@@ -73,6 +73,7 @@ static const int FAILURES_BEFORE_ERROR_SCREEN = 3;
 // Kept across deep sleep (lost on power-off / reset).
 RTC_DATA_ATTR uint32_t failures = 0;    // consecutive failed updates
 RTC_DATA_ATTR int8_t lastGoodNetwork = 0;  // 0 = primary, 1 = secondary: tried first next time
+RTC_DATA_ATTR uint32_t screenCrc = 0;      // fingerprint of the data on screen; 0 = redraw next time
 
 // ------------------------------------------------------------------ data
 
@@ -523,7 +524,6 @@ static void drawError(const String &message) {
 // With DISPLAY_URL set, each wake fetches a JSON layout (a plain file, or a Home Assistant
 // /api/states/<entity> object with the layout in its attributes) and draws its elements.
 
-RTC_DATA_ATTR uint32_t lastLayoutCrc = 0;          // skip the redraw when the layout is unchanged
 RTC_DATA_ATTR uint16_t remoteRefreshMinutes = 0;   // "refresh_minutes" from the layout; 0 = default
 RTC_DATA_ATTR int32_t remoteOffsetSeconds = -2;    // "refresh_offset_seconds"; -2 = not in layout, -1 = off
 
@@ -626,7 +626,7 @@ static void drawLayout(JsonObjectConst root) {
   } while (display.nextPage());
 }
 
-// CRC-32 of what gets drawn, to skip identical redraws (Home Assistant's last_updated etc. excluded).
+// CRC-32 of what gets drawn, so the e-ink only refreshes when something visible changes.
 struct CrcWriter {
   uint32_t crc = 0xFFFFFFFF;
   size_t write(uint8_t b) {
@@ -638,7 +638,35 @@ struct CrcWriter {
     for (size_t i = 0; i < n; i++) write(buf[i]);
     return n;
   }
+  void add(const String &v) {
+    write((const uint8_t *)v.c_str(), v.length() + 1);
+  }
 };
+
+// Only the background and elements are visible (not refresh_minutes and the like).
+static uint32_t layoutCrc(JsonObjectConst root) {
+  CrcWriter c;
+  serializeJson(root["background"], c);
+  serializeJson(root["elements"], c);
+  return c.crc;
+}
+
+// The built-in screen's values as displayed (rounded), including the "Updated" time.
+static uint32_t weatherCrc(const Weather &w) {
+  CrcWriter c;
+  for (long v : {w.time, (long)w.tzOffsetMin, lroundf(w.temp), lroundf(w.feels), lroundf(w.wind), lroundf(w.gust),
+                 lroundf(w.uv), (long)w.humidity, (long)w.haveHighLow, (long)w.high, (long)w.low, (long)w.haveRain,
+                 lroundf(w.rain1h * 100), lroundf(w.rainToday * 100), (long)lastGoodNetwork})
+    c.add(String(v));
+  c.add(w.conditions);
+  c.add(w.windDir);
+  for (int i = 0; i < w.nHours; i++) {
+    c.add(String(w.hours[i].time));
+    c.add(String(w.hours[i].temp));
+    c.add(String(w.hours[i].precipChance));
+  }
+  return c.crc;
+}
 
 // Fetch DISPLAY_URL into doc; root points at the layout object. Returns false with lastError set.
 static bool fetchLayout(JsonDocument &doc, JsonObjectConst &root) {
@@ -837,14 +865,13 @@ void setup() {
     ok = connectWifi() && (coldBoot || (onWakeTiming(), true)) && fetchLayout(doc, root);
     if (ok) {
       failures = 0;
-      CrcWriter crc;
-      serializeJson(root, crc);
-      if (coldBoot || crc.crc != lastLayoutCrc) {
+      uint32_t crc = layoutCrc(root);
+      if (coldBoot || crc != screenCrc) {
         drawLayout(root);
-        lastLayoutCrc = crc.crc;
+        screenCrc = crc;
         Serial.println("drawn");
       } else {
-        Serial.println("layout unchanged; screen left as is");
+        Serial.println("data unchanged; screen not refreshed");
       }
     }
   } else {  // built-in Tempest screen
@@ -853,15 +880,24 @@ void setup() {
     if (ok) {
       if (!fetchRainObs(w)) Serial.println("rain unavailable; showing --");
       failures = 0;
-      drawWeather(w);
-      Serial.println("drawn");
+      uint32_t crc = weatherCrc(w);
+      if (coldBoot || crc != screenCrc) {
+        drawWeather(w);
+        screenCrc = crc;
+        Serial.println("drawn");
+      } else {
+        Serial.println("data unchanged; screen not refreshed");
+      }
     }
   }
   if (!ok) {
     failures++;
     Serial.printf("update failed (%lu in a row): %s\n", (unsigned long)failures, lastError.c_str());
     // Keep the last good screen for short outages; show the problem once it persists (or at power-on).
-    if (coldBoot || failures == FAILURES_BEFORE_ERROR_SCREEN) drawError(lastError);
+    if (coldBoot || failures == FAILURES_BEFORE_ERROR_SCREEN) {
+      drawError(lastError);
+      screenCrc = 0;  // the data is no longer on screen: redraw on the next success, even if unchanged
+    }
   }
   display.hibernate();
 
